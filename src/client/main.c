@@ -14,6 +14,7 @@ char name[32];
 
 // Поток для приема сообщений от сервера
 void *receive_messages(void *arg) {
+    (void)arg;
     char buffer[BUFFER_SIZE];
     int bytes;
     

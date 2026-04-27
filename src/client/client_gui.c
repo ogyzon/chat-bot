@@ -42,6 +42,8 @@ gboolean append_text(gpointer user_data) {
 
 // При выборе эмодзи
 void on_emoji_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    (void)user_data;
     const char *emoji = (const char*)user_data;
     const char *current = gtk_entry_get_text(GTK_ENTRY(entry));
     char *new_text = g_strdup_printf("%s%s", current, emoji);
@@ -54,6 +56,7 @@ void on_emoji_clicked(GtkButton *button, gpointer user_data) {
 
 // Поток для приема сообщений
 void *receive_messages(void *arg) {
+    (void)arg;
     char msg[BUFFER_SIZE];
     int bytes;
     
@@ -67,6 +70,8 @@ void *receive_messages(void *arg) {
 
 // Отправка сообщения
 void send_message(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    (void)data;
     const char *text = gtk_entry_get_text(GTK_ENTRY(entry));
     
     if(strlen(text) == 0) return;
@@ -77,6 +82,8 @@ void send_message(GtkWidget *widget, gpointer data) {
 
 // Показать/скрыть панель эмодзи
 void on_emoji_button_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    (void)user_data;
     if (gtk_widget_get_visible(emoji_popover)) {
         gtk_widget_hide(emoji_popover);
     } else {
@@ -93,6 +100,8 @@ void on_emoji_button_clicked(GtkButton *button, gpointer user_data) {
 
 // Закрытие окна
 void on_window_destroy(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    (void)data;
     send(sock, "/exit", 5, 0);
     close(sock);
     gtk_main_quit();
@@ -100,6 +109,8 @@ void on_window_destroy(GtkWidget *widget, gpointer data) {
 
 // Обработчик Enter
 void on_entry_activate(GtkEntry *entry_widget, gpointer data) {
+    (void)entry_widget;
+    (void)data;
     send_message(NULL, NULL);
 }
 
