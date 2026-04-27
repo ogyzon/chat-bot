@@ -37,10 +37,15 @@ int server_socket;
 int shmid;
 ServerStats *stats = NULL;
 
+void get_time_short(char *buffer, size_t size) {
+    time_t now = time(NULL);
+    struct tm *tm_info = localtime(&now);
+    strftime(buffer, size, "%H:%M:%S", tm_info);
+}
+
 void get_current_time_string(char *buffer, size_t size) {
     time_t now = time(NULL);
     struct tm *tm_info = localtime(&now);
-
     strftime(buffer, size, "%d.%m.%Y %H:%M:%S", tm_info);
 }
 
@@ -65,11 +70,53 @@ void init_shared_memory() {
     stats->total_users_served = 0;
 }
 
-void broadcast_message(char *message, int sender_socket) {
+void broadcast_message_to_all(const char *message) {
+    pthread_mutex_lock(&clients_mutex);
+
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].active) {
+            send(clients[i].socket, message, strlen(message), 0);
+        }
+    }
+
+    pthread_mutex_unlock(&clients_mutex);
+}
+
+void broadcast_message_except_sender(const char *message, int sender_socket) {
     pthread_mutex_lock(&clients_mutex);
 
     for (int i = 0; i < MAX_CLIENTS; i++) {
         if (clients[i].active && clients[i].socket != sender_socket) {
+            send(clients[i].socket, message, strlen(message), 0);
+        }
+    }
+
+    pthread_mutex_unlock(&clients_mutex);
+}
+
+void broadcast_users_update() {
+    char message[BUFFER_SIZE];
+
+    strcpy(message, "@@USERS@@");
+
+    pthread_mutex_lock(&clients_mutex);
+
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].active) {
+            strcat(message, clients[i].name);
+
+            if (clients[i].incognito) {
+                strcat(message, " (инкогнито)");
+            }
+
+            strcat(message, "|");
+        }
+    }
+
+    strcat(message, "\n");
+
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].active) {
             send(clients[i].socket, message, strlen(message), 0);
         }
     }
@@ -90,6 +137,9 @@ void send_private_message(char *recipient, char *message, int sender_sock) {
         }
     }
 
+    char time_str[16];
+    get_time_short(time_str, sizeof(time_str));
+
     char formatted[BUFFER_SIZE];
     int found = 0;
 
@@ -98,7 +148,8 @@ void send_private_message(char *recipient, char *message, int sender_sock) {
             snprintf(
                 formatted,
                 sizeof(formatted),
-                "[Лично от %s]: %.900s\n",
+                "[%s] ЛС от %s: %.800s\n",
+                time_str,
                 sender_name,
                 message
             );
@@ -113,7 +164,8 @@ void send_private_message(char *recipient, char *message, int sender_sock) {
         snprintf(
             formatted,
             sizeof(formatted),
-            "[Лично %s]: %.900s\n",
+            "[%s] ЛС для %s: %.800s\n",
+            time_str,
             recipient,
             message
         );
@@ -231,6 +283,7 @@ void *handle_client(void *arg) {
 
     char buffer[BUFFER_SIZE];
     int bytes_read;
+    char time_str[16];
 
     send(client_sock, "Введите ваше имя: ", strlen("Введите ваше имя: "), 0);
 
@@ -302,16 +355,22 @@ void *handle_client(void *arg) {
 
     printf("[%s] подключился\n", client_name);
 
+    get_time_short(time_str, sizeof(time_str));
+
     char welcome_msg[BUFFER_SIZE];
 
     snprintf(
         welcome_msg,
         sizeof(welcome_msg),
-        "=== %s присоединился к чату ===\n",
+        "[%s] %s вошёл в чат\n",
+        time_str,
         client_name
     );
 
-    broadcast_message(welcome_msg, client_sock);
+    broadcast_message_except_sender(welcome_msg, client_sock);
+    send(client_sock, welcome_msg, strlen(welcome_msg), 0);
+
+    broadcast_users_update();
 
     send(
         client_sock,
@@ -337,21 +396,12 @@ void *handle_client(void *arg) {
             pthread_mutex_unlock(&clients_mutex);
 
             if (incognito_mode) {
-                send(
-                    client_sock,
-                    "Вы в режиме инкогнито.\n",
-                    strlen("Вы в режиме инкогнито.\n"),
-                    0
-                );
+                send(client_sock, "Вы в режиме инкогнито.\n", strlen("Вы в режиме инкогнито.\n"), 0);
             } else {
-                send(
-                    client_sock,
-                    "Вы вышли из режима инкогнито.\n",
-                    strlen("Вы вышли из режима инкогнито.\n"),
-                    0
-                );
+                send(client_sock, "Вы вышли из режима инкогнито.\n", strlen("Вы вышли из режима инкогнито.\n"), 0);
             }
 
+            broadcast_users_update();
             continue;
         }
 
@@ -493,12 +543,7 @@ void *handle_client(void *arg) {
             char display_name[32];
 
             if (clients[client_index].incognito) {
-                snprintf(
-                    display_name,
-                    sizeof(display_name),
-                    "Аноним_%d",
-                    client_sock % 100
-                );
+                snprintf(display_name, sizeof(display_name), "Аноним_%d", client_sock % 100);
             } else {
                 strncpy(display_name, client_name, sizeof(display_name) - 1);
                 display_name[sizeof(display_name) - 1] = '\0';
@@ -512,46 +557,50 @@ void *handle_client(void *arg) {
                 stats->total_messages++;
             }
 
+            get_time_short(time_str, sizeof(time_str));
+
             char formatted[BUFFER_SIZE];
 
             snprintf(
                 formatted,
                 sizeof(formatted),
-                "[%s]: %.900s\n",
+                "[%s] %s: %.800s\n",
+                time_str,
                 display_name,
                 buffer
             );
 
-            pthread_mutex_lock(&clients_mutex);
-
-            for (int i = 0; i < MAX_CLIENTS; i++) {
-                if (clients[i].active) {
-                    send(clients[i].socket, formatted, strlen(formatted), 0);
-                }
-            }
-
-            pthread_mutex_unlock(&clients_mutex);
+            broadcast_message_to_all(formatted);
 
             printf("%s", formatted);
         }
     }
 
+    get_time_short(time_str, sizeof(time_str));
+
     pthread_mutex_lock(&clients_mutex);
+
+    char leave_name[32];
+
+    strncpy(leave_name, clients[client_index].name, sizeof(leave_name) - 1);
+    leave_name[sizeof(leave_name) - 1] = '\0';
+
+    clients[client_index].active = 0;
+
+    pthread_mutex_unlock(&clients_mutex);
 
     char leave_msg[BUFFER_SIZE];
 
     snprintf(
         leave_msg,
         sizeof(leave_msg),
-        "=== %s покинул чат ===\n",
-        clients[client_index].name
+        "[%s] %s вышел из чата\n",
+        time_str,
+        leave_name
     );
 
-    clients[client_index].active = 0;
-
-    pthread_mutex_unlock(&clients_mutex);
-
-    broadcast_message(leave_msg, client_sock);
+    broadcast_message_except_sender(leave_msg, client_sock);
+    broadcast_users_update();
 
     printf("[%s] отключился\n", client_name);
 
