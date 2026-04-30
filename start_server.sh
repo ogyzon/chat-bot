@@ -1,6 +1,6 @@
 #!/bin/bash
 
-cd ~/chat-bot || exit
+cd /home/vanas/course_project
 
 echo "=== ЗАПУСК СЕРВЕРА ==="
 echo "Сервер запущен. Нажмите Ctrl+C для остановки."

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-cd ~/course_project
+cd /home/vanas/course_project
 
 echo "Сколько GUI клиентов открыть? (1-10)"
 read client_count
